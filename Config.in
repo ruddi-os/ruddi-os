@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+menu "RuDDI OS packages"
+
+source "$BR2_EXTERNAL_RUDDI_PATH/package/ntpd-rs/Config.in"
+source "$BR2_EXTERNAL_RUDDI_PATH/package/ruddi-core/Config.in"
+source "$BR2_EXTERNAL_RUDDI_PATH/package/ruddi-webui/Config.in"
+
+endmenu

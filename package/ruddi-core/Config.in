@@ -1,0 +1,32 @@
+config BR2_PACKAGE_RUDDI_CORE
+	bool "ruddi-core"
+	depends on BR2_INIT_SYSTEMD
+	depends on BR2_aarch64 || (BR2_arm && BR2_ARM_EABIHF && \
+		(BR2_ARM_CPU_ARMV6 || BR2_ARM_CPU_ARMV7A))
+	help
+	  The RuDDI OS system daemon (ruddi-sysd), its command line
+	  tool (ruddictl), the DNS daemon (ruddi-dnsd), the DHCP server
+	  (ruddi-dhcpd), the web API (ruddi-apid) and the list
+	  downloader and compiler (ruddi-listc), with their systemd
+	  units. ruddi-listc and the update check run curl.
+
+	  Installs the static binaries that ruddi-core's
+	  tools/package.sh builds, one tarball per image build,
+	  checked by hash. tools/import-core.sh pins a new version.
+	  The contract between the two repositories is in ruddi-core's
+	  docs/os-contract.md.
+
+if BR2_PACKAGE_RUDDI_CORE
+
+config BR2_PACKAGE_RUDDI_CORE_BUILD
+	string
+	default "rpi1" if BR2_ARM_CPU_ARMV6
+	default "rpi2" if BR2_ARM_CPU_ARMV7A
+	default "rpi3-5" if BR2_aarch64
+
+endif
+
+comment "ruddi-core needs systemd and an ARMv6/ARMv7 hard-float or AArch64 target"
+	depends on !BR2_INIT_SYSTEMD || \
+		!(BR2_aarch64 || (BR2_arm && BR2_ARM_EABIHF && \
+		(BR2_ARM_CPU_ARMV6 || BR2_ARM_CPU_ARMV7A)))

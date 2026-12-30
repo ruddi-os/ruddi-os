@@ -1,0 +1,23 @@
+[Match]
+Type=ether
+Kind=!*
+
+[Network]
+DHCP=yes
+IPv6AcceptRA=yes
+MulticastDNS=yes
+LLMNR=no
+
+[DHCPv4]
+# The device resolves through its own DNS engine, not the router's.
+UseDNS=no
+UseDomains=no
+# The host name comes from ruddi-sysd, never from a DHCP server.
+UseHostname=no
+# This network counts as the home network in the firewall.
+NFTSet=prefix:inet:ruddi:onlink4
+
+[IPv6AcceptRA]
+UseDNS=no
+UseDomains=no
+NFTSet=prefix:inet:ruddi:onlink6

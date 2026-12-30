@@ -1,0 +1,15 @@
+[Unit]
+Description=Compressed swap in RAM (ZRAM)
+DefaultDependencies=no
+Before=swap.target shutdown.target
+Conflicts=shutdown.target
+After=systemd-modules-load.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/ruddi/zram-setup start
+ExecStop=/usr/libexec/ruddi/zram-setup stop
+
+[Install]
+WantedBy=swap.target

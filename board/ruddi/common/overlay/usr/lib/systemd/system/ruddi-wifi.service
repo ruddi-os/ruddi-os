@@ -1,0 +1,38 @@
+# Wi-Fi client on wlan0. Starts when wlan0 appears and the settings file
+# exists (written by ruddi-sysd at provisioning, plan section 4.5), so
+# boards without Wi-Fi never wait for it. systemd-networkd does DHCP.
+[Unit]
+Description=Wi-Fi client (wlan0)
+BindsTo=sys-subsystem-net-devices-wlan0.device
+After=sys-subsystem-net-devices-wlan0.device
+RequiresMountsFor=/data
+ConditionPathExists=/data/network/wpa_supplicant-wlan0.conf
+Before=network.target
+Wants=network.target
+
+[Service]
+ExecStart=/usr/bin/wpa_supplicant -c/data/network/wpa_supplicant-wlan0.conf -iwlan0
+Restart=on-failure
+RestartSec=5s
+RuntimeDirectory=wpa_supplicant
+RuntimeDirectoryMode=0750
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_PACKET AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources @setuid @keyring @aio @memlock @ipc
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=sys-subsystem-net-devices-wlan0.device

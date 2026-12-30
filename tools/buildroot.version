@@ -1,0 +1,6 @@
+# Buildroot release this tree is built and checked against (docs/adr/0001-buildroot-version.md).
+# BUILDROOT_COMMIT is the commit the tag points to; fetch-buildroot.sh refuses
+# anything else, whichever mirror it came from.
+BUILDROOT_VERSION=2026.11
+BUILDROOT_COMMIT=fdd5941e9753447802dc5fdcd67da3fc31f86659
+BUILDROOT_URLS="https://gitlab.com/buildroot.org/buildroot.git https://github.com/buildroot/buildroot.git"

@@ -1,0 +1,43 @@
+# RuDDI OS default time settings (plan sections 4.4 and 5.3).
+#
+# ruddi-sysd writes /data/ntp/ntp.toml from the admin's settings. This file
+# is used when that one is missing or does not validate.
+
+[observability]
+log-level = "info"
+# ntp-ctl and ruddi-sysd (both root) read the daemon's state here.
+observation-path = "/run/ntpd-rs/observe"
+observation-permissions = 0o600
+
+# Time sources are IP addresses, so getting the time never waits for DNS:
+# DNS over TLS needs a sane clock before it can check certificates.
+# Cloudflare's anycast time service, IPv4 and IPv6. Boards without IPv6
+# keep the two IPv4 sources.
+[[source]]
+mode = "server"
+address = "162.159.200.1"
+
+[[source]]
+mode = "server"
+address = "162.159.200.123"
+
+[[source]]
+mode = "server"
+address = "2606:4700:f1::1"
+
+[[source]]
+mode = "server"
+address = "2606:4700:f1::123"
+
+# Serving time to the LAN is off here. ruddi-sysd adds a [[server]] section
+# when the admin turns it on. Until the clock is synchronised the daemon
+# answers with stratum 16, which clients ignore.
+
+[synchronization]
+# Two agreeing sources are enough, so an IPv4-only network still syncs.
+minimum-agreeing-sources = 2
+# Large steps later on mean something is wrong: stop instead of following.
+single-step-panic-threshold = 1800
+# At boot the clock comes from /data or the build time, so it is usually
+# behind: allow any step forward, at most a day back.
+startup-step-panic-threshold = { forward = "inf", backward = 86400 }

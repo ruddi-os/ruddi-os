@@ -1,0 +1,20 @@
+config BR2_PACKAGE_NTPD_RS
+	bool "ntpd-rs"
+	depends on BR2_PACKAGE_HOST_RUSTC_TARGET_ARCH_SUPPORTS
+	depends on BR2_TOOLCHAIN_HAS_THREADS
+	select BR2_PACKAGE_HOST_RUSTC
+	select BR2_PACKAGE_OPENSSL
+	help
+	  ntpd-rs is an NTP client and server with NTS support,
+	  written in Rust. RuDDI OS uses it as the time daemon
+	  (plan section 5.3).
+
+	  Built with the OpenSSL crypto provider instead of the
+	  default aws-lc-rs, so that it builds on ARMv6 (to be
+	  confirmed in spike S3).
+
+	  https://github.com/pendulum-project/ntpd-rs
+
+comment "ntpd-rs needs a toolchain w/ threads and a Rust-capable target"
+	depends on !BR2_PACKAGE_HOST_RUSTC_TARGET_ARCH_SUPPORTS || \
+		!BR2_TOOLCHAIN_HAS_THREADS

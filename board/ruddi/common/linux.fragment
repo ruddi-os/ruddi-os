@@ -1,0 +1,136 @@
+# RuDDI OS kernel options shared by every build (plan section 3.2, "Kernel").
+# Applied on top of the Raspberry Pi defconfig of each build. Options that a
+# given architecture does not know are ignored by Kconfig.
+
+# Read-only SquashFS root without an initramfs: must be built in.
+CONFIG_SQUASHFS=y
+CONFIG_SQUASHFS_ZSTD=y
+CONFIG_SQUASHFS_XATTR=y
+
+# /data and the FAT boot partitions are mounted early: built in.
+CONFIG_EXT4_FS=y
+CONFIG_VFAT_FS=y
+CONFIG_NLS_CODEPAGE_437=y
+CONFIG_NLS_ISO8859_1=y
+
+# Compressed swap in RAM only (plan section 4.8).
+CONFIG_ZSMALLOC=y
+CONFIG_ZRAM=y
+CONFIG_ZRAM_BACKEND_LZ4=y
+CONFIG_ZRAM_BACKEND_ZSTD=y
+# CONFIG_ZRAM_WRITEBACK is not set
+
+# Memory pressure information for sysd diagnostics, on without psi=1.
+CONFIG_PSI=y
+# CONFIG_PSI_DEFAULT_DISABLED is not set
+
+# Hardware watchdog, fed by systemd and later by ruddi-sysd.
+CONFIG_WATCHDOG=y
+CONFIG_BCM2835_WDT=y
+
+# Sandboxing for the daemons (plan section 7).
+CONFIG_SECCOMP=y
+CONFIG_SECCOMP_FILTER=y
+CONFIG_SECURITY=y
+CONFIG_SECURITY_LANDLOCK=y
+CONFIG_SECURITY_YAMA=y
+CONFIG_LSM="landlock,yama"
+
+# RAUC verity bundles (loop + dm-verity) and HTTP streaming installs (NBD).
+CONFIG_BLK_DEV_LOOP=y
+CONFIG_MD=y
+CONFIG_BLK_DEV_DM=y
+CONFIG_DM_VERITY=y
+# dm-verity asks the crypto API for "sha256" by name; newer kernels no longer
+# select it, and without it every install fails with "Failed to load dm
+# table: No such file or directory" (found by tools/power-cut-qemu.py on the
+# 6.18 QEMU kernel; the Pi kernels already had it).
+CONFIG_CRYPTO_SHA256=y
+# The same in assembly, built in: dm-verity reads through it.
+CONFIG_CRYPTO_SHA256_ARM=y
+CONFIG_CRYPTO_SHA256_ARM64=y
+CONFIG_CRYPTO_SHA2_ARM64_CE=y
+CONFIG_BLK_DEV_NBD=y
+
+# Firewall (/usr/lib/ruddi/firewall.nft): what its rules use, by name, so
+# that a new kernel defconfig cannot drop one. No connection tracking: the
+# rules do not need it, and its table could be filled from the network.
+CONFIG_NETFILTER=y
+CONFIG_NETFILTER_ADVANCED=y
+CONFIG_NF_TABLES=m
+CONFIG_NF_TABLES_INET=y
+CONFIG_NFT_LIMIT=m
+CONFIG_NFT_REJECT=m
+CONFIG_NFT_REJECT_INET=m
+# Later remote access.
+CONFIG_WIREGUARD=m
+
+# Kernel self-protection (docs/threat-model.md). Only options with little or
+# no cost on a Pi 1; init_on_alloc and the stricter allocators are left out
+# because they cost several per cent there.
+CONFIG_HARDENED_USERCOPY=y
+CONFIG_FORTIFY_SOURCE=y
+CONFIG_SLAB_FREELIST_RANDOM=y
+CONFIG_SLAB_FREELIST_HARDENED=y
+CONFIG_LIST_HARDENED=y
+CONFIG_BUG_ON_DATA_CORRUPTION=y
+CONFIG_SCHED_STACK_END_CHECK=y
+CONFIG_SECURITY_DMESG_RESTRICT=y
+CONFIG_BPF_UNPRIV_DEFAULT_OFF=y
+# Pi 3 (Cortex-A53 has no PAN of its own).
+CONFIG_ARM64_SW_TTBR0_PAN=y
+
+# Parts of the kernel that nothing in the image uses and that have had many
+# security bugs, or that hand out raw memory. Kconfig ignores some of these
+# lines without EXPERT, which the Pi kernels have and the QEMU one has not;
+# tools/check-kernel-config.sh finds lines that had no effect.
+CONFIG_EXPERT=y
+# On by default only without EXPERT; the units use them.
+CONFIG_NAMESPACES=y
+CONFIG_UTS_NS=y
+CONFIG_IPC_NS=y
+CONFIG_PID_NS=y
+CONFIG_NET_NS=y
+# CONFIG_IO_URING is not set
+# CONFIG_DEVMEM is not set
+# CONFIG_USERFAULTFD is not set
+# CONFIG_KEXEC is not set
+# CONFIG_KEXEC_FILE is not set
+# CONFIG_BINFMT_MISC is not set
+# CONFIG_LDISC_AUTOLOAD is not set
+# CONFIG_LEGACY_PTYS is not set
+# CONFIG_COREDUMP is not set
+# USER_NS cannot be left out: Buildroot's systemd package turns it on after
+# this file. usr/lib/sysctl.d/90-ruddi.conf allows none instead.
+
+# Under-voltage and throttling reports.
+CONFIG_SENSORS_RASPBERRYPI_HWMON=m
+
+# systemd requirements that are not in every Pi defconfig.
+CONFIG_AUTOFS_FS=y
+CONFIG_CGROUPS=y
+CONFIG_CGROUP_PIDS=y
+# For IPAddressDeny= in the units.
+CONFIG_BPF_SYSCALL=y
+CONFIG_CGROUP_BPF=y
+CONFIG_TMPFS_POSIX_ACL=y
+CONFIG_TMPFS_XATTR=y
+
+# Not needed by a DNS appliance: camera, video codecs, other media and
+# sound. The Pi defconfigs build them as modules, and on a Pi 1 the camera
+# and codec ones loaded at boot and logged VCHI errors (S2). Leaving them
+# out also takes about 5 MB of modules off the root.
+# CONFIG_MEDIA_SUPPORT is not set
+# CONFIG_SOUND is not set
+# CONFIG_BCM2835_VCHIQ_MMAL is not set
+# CONFIG_BCM_VC_SM_CMA is not set
+
+# Status LED patterns from ruddi-sysd (booting, updating, rolled back,
+# unhealthy: plan 4.5). timer, heartbeat and default-on are built in already.
+CONFIG_LEDS_TRIGGER_PATTERN=y
+
+# For ruddi-core: raw packets for the DHCP server (clients with no address
+# yet) and the GPIO character device for the reset button. Both are on in
+# the Pi defconfigs already; named here so they stay on.
+CONFIG_PACKET=y
+CONFIG_GPIO_CDEV=y

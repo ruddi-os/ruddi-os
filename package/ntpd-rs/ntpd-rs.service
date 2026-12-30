@@ -1,0 +1,44 @@
+# ntpd-rs: the time client, and the LAN time server when the admin turns it
+# on (plan section 5.3). The clock is restored from /data first.
+[Unit]
+Description=Time client and server (ntpd-rs)
+Documentation=man:ntp-daemon(8)
+After=network.target ruddi-restore-time.service
+Conflicts=systemd-timesyncd.service
+RequiresMountsFor=/data
+
+[Service]
+Type=notify
+ExecStart=/usr/libexec/ruddi/ntpd-rs-start
+Restart=on-failure
+RestartSec=10s
+User=ntpd-rs
+Group=ntpd-rs
+RuntimeDirectory=ntpd-rs
+RuntimeDirectoryMode=0750
+AmbientCapabilities=CAP_SYS_TIME CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_SYS_TIME CAP_NET_BIND_SERVICE
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service @clock
+SystemCallErrorNumber=EPERM
+MemoryHigh=24M
+MemoryMax=48M
+
+[Install]
+WantedBy=multi-user.target

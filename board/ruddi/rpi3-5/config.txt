@@ -1,0 +1,14 @@
+# RuDDI OS firmware configuration, rpi3-5 build (aarch64):
+# Pi 3 A+/B/B+, Zero 2 W, CM3/CM3+, Pi 4/400/CM4, Pi 5/500/CM5.
+# The same file is in boot-a and boot-b. Only RAUC rewrites it, as part of
+# installing the inactive slot.
+[all]
+arm_64bit=1
+# One 4K-page kernel for every board in this build. A Pi 5 looks for
+# kernel_2712.img first and falls back to kernel8.img when it is absent.
+kernel=kernel8.img
+# Ignored on the Pi 5, which has no GPU memory split.
+gpu_mem=16
+disable_splash=1
+dtparam=audio=off
+enable_uart=1

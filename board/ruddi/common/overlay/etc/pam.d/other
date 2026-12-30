@@ -1,0 +1,5 @@
+# Nothing else in the image uses PAM to let people in.
+auth		required	pam_deny.so
+account		required	pam_deny.so
+password	required	pam_deny.so
+session		required	pam_deny.so

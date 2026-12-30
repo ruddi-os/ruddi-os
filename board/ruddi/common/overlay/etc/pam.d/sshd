@@ -1,0 +1,5 @@
+# Passwords over SSH: Dropbear asks PAM, and PAM starts ruddi-login, which
+# checks them against the accounts of the web interface and counts the wrong
+# ones. "stdout" shows its messages ("wait 30 seconds") to the person.
+auth	required	pam_exec.so quiet expose_authtok stdout /usr/bin/ruddi-login pam
+account	required	pam_permit.so

@@ -1,0 +1,51 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# One compressed swap device in RAM, and no swap anywhere else
+# (plan section 4.8). Size: RUDDI_ZRAM_PERCENT of RAM, at most
+# RUDDI_ZRAM_MAX_MIB. Algorithm: per build (lz4 on Pi 1/2, zstd on Pi 3-5).
+
+set -eu
+
+# shellcheck source=/dev/null
+. /usr/lib/ruddi/build.conf
+
+percent=${RUDDI_ZRAM_PERCENT:-50}
+max_mib=${RUDDI_ZRAM_MAX_MIB:-512}
+algorithm=${RUDDI_ZRAM_ALGORITHM:-lz4}
+dev=/dev/zram0
+sys=/sys/block/zram0
+
+start() {
+	[ -e "$sys" ] || modprobe zram num_devices=1
+	if grep -q "^$dev " /proc/swaps; then
+		return 0
+	fi
+	mem_kib=$(awk '/^MemTotal:/ { print $2 }' /proc/meminfo)
+	size_kib=$((mem_kib * percent / 100))
+	if [ "$size_kib" -gt $((max_mib * 1024)) ]; then
+		size_kib=$((max_mib * 1024))
+	fi
+	echo "$algorithm" >"$sys/comp_algorithm"
+	echo "${size_kib}K" >"$sys/disksize"
+	mkswap -L zram0 "$dev" >/dev/null
+	swapon -p 100 "$dev"
+	echo "zram-setup: ${size_kib} KiB of $algorithm-compressed swap on $dev"
+}
+
+stop() {
+	if grep -q "^$dev " /proc/swaps; then
+		swapoff "$dev"
+	fi
+	[ -e "$sys/reset" ] && echo 1 >"$sys/reset"
+	return 0
+}
+
+case "${1:-}" in
+start) start ;;
+stop) stop ;;
+*)
+	echo "usage: $0 start|stop" >&2
+	exit 1
+	;;
+esac

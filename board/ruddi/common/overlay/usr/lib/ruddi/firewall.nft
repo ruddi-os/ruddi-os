@@ -1,0 +1,129 @@
+#!/usr/bin/nft -f
+# RuDDI OS firewall (plan section 7), loaded by ruddi-firewall.service before
+# the network starts. docs/firewall.md explains it.
+#
+# It keeps no state per connection (no conntrack): a DNS server sees
+# thousands of short exchanges, and a table of them costs a Pi 1 more than
+# all the rules here. DNS comes first for the same reason.
+
+table inet ruddi
+delete table inet ruddi
+
+table inet ruddi {
+	# The home network: private addresses, and whatever else is on the
+	# same wire. systemd-networkd keeps the second pair of sets up to date
+	# (NFTSet= in the .network files), for homes with public addresses.
+	set private4 {
+		type ipv4_addr
+		flags interval
+		elements = { 10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16 }
+	}
+	set private6 {
+		type ipv6_addr
+		flags interval
+		elements = { fc00::/7, fe80::/10 }
+	}
+	set onlink4 {
+		type ipv4_addr
+		flags interval
+	}
+	set onlink6 {
+		type ipv6_addr
+		flags interval
+	}
+
+	chain home {
+		ip saddr @private4 accept
+		ip6 saddr @private6 accept
+		ip saddr @onlink4 accept
+		ip6 saddr @onlink6 accept
+	}
+
+	chain input {
+		type filter hook input priority filter; policy drop;
+
+		iif "lo" accept
+
+		# DNS. ruddi-dnsd decides who may ask (dns.allow_clients).
+		udp dport 53 accept
+
+		# Everything on a connection but its first packet. Without one the
+		# kernel answers with a reset by itself.
+		tcp flags & (fin | syn | rst | ack) != syn accept
+		tcp dport 53 accept
+
+		# Answers to our own questions: programs that ask get a port from
+		# net.ipv4.ip_local_port_range, and no service listens there.
+		udp dport 32768-60999 accept
+
+		# Web UI and API, SSH if it is on, time, <name>.local.
+		tcp dport { 22, 80, 443 } jump home
+		udp dport { 123, 5353 } jump home
+
+		# DHCP, as server and as client. A device that asks for an address
+		# has none yet.
+		udp dport { 67, 68 } accept
+		udp dport 546 ip6 saddr fe80::/10 accept
+
+		icmp type { echo-request, echo-reply, destination-unreachable, time-exceeded, parameter-problem } accept
+		# IPv6 does not work without most of these. Redirects are left out.
+		icmpv6 type { echo-request, echo-reply, destination-unreachable, packet-too-big, time-exceeded, parameter-problem, nd-router-solicit, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert, mld-listener-query, mld-listener-report, mld-listener-done, mld2-listener-report } accept
+		ip protocol igmp accept
+		# The later parts of a long IPv6 packet; the first part went
+		# through the rules above.
+		frag frag-off > 0 accept
+
+		# Say no, so that a browser tries the next address at once. Not to
+		# broadcasts, and not often enough to be of use to anybody.
+		meta pkttype != host drop
+		limit rate over 20/second burst 50 packets counter drop
+		meta l4proto tcp counter reject with tcp reset
+		counter reject with icmpx port-unreachable
+	}
+
+	# RuDDI OS is no router.
+	chain forward {
+		type filter hook forward priority filter; policy drop;
+	}
+
+	# What a daemon that was taken over could still send. Root (updates),
+	# ruddi-dns (any DNS server, any list) and the kernel are not limited.
+	chain output {
+		type filter hook output priority filter; policy accept;
+
+		oif "lo" accept
+		meta skuid vmap {
+			"ruddi-api" : jump from_api,
+			"ruddi-dhcp" : jump from_dhcp,
+			"ruddi-net" : jump from_net,
+			"ntpd-rs" : jump from_ntp,
+			"systemd-resolve" : jump from_mdns
+		}
+	}
+	# Only answers on connections that somebody else opened.
+	chain from_api {
+		tcp flags & (fin | syn | rst | ack) != syn accept
+		counter reject with icmpx admin-prohibited
+	}
+	chain from_dhcp {
+		udp sport { 67, 68 } accept
+		counter reject with icmpx admin-prohibited
+	}
+	# Asks the update server for the manifest.
+	chain from_net {
+		meta l4proto tcp accept
+		counter reject with icmpx admin-prohibited
+	}
+	# Asks time servers, and answers the home network if that is on.
+	chain from_ntp {
+		udp dport 123 accept
+		udp sport 123 accept
+		counter reject with icmpx admin-prohibited
+	}
+	# <name>.local; it never asks a DNS server.
+	chain from_mdns {
+		udp dport 5353 accept
+		udp sport 5353 accept
+		counter reject with icmpx admin-prohibited
+	}
+}

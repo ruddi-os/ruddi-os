@@ -1,0 +1,15 @@
+# Buildroot permission table (makedevs format), applied to the root filesystem
+# image after system/device_table.txt.
+# <name>	<type>	<mode>	<uid>	<gid>	<major>	<minor>	<start>	<inc>	<count>
+#
+# systemd's tmpfiles sets / to 0555 at boot ("z / 555" in root.conf). The root
+# is read-only, so give it that mode in the image instead.
+/	d	555	0	0	-	-	-	-	-
+#
+# No program in the image runs with more rights than the user who starts it
+# (docs/hardening.md). The packages install these four setuid; everything
+# that needs root here is started by systemd as root.
+/bin/busybox	f	755	0	0	-	-	-	-	-
+/usr/bin/mount	F	755	0	0	-	-	-	-	-
+/usr/bin/umount	F	755	0	0	-	-	-	-	-
+/usr/libexec/dbus-daemon-launch-helper	F	750	0	dbus	-	-	-	-	-

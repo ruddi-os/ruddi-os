@@ -1,0 +1,15 @@
+config BR2_PACKAGE_RUDDI_WEBUI
+	bool "ruddi-webui"
+	depends on BR2_PACKAGE_RUDDI_CORE
+	help
+	  The RuDDI OS web interface: the built files of the
+	  ruddi-webui repository, which ruddi-apid (ruddi-core) serves
+	  from /usr/share/ruddi/ui. Without them the API still works,
+	  but GET /healthz answers 503, so the health check after an
+	  update fails and every update goes back.
+
+	  Installs one prebuilt tarball (the same for every board),
+	  checked by hash. tools/import-webui.sh pins a new version.
+
+comment "ruddi-webui needs ruddi-core"
+	depends on !BR2_PACKAGE_RUDDI_CORE

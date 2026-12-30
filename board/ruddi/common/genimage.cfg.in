@@ -1,0 +1,103 @@
+# RuDDI OS disk layout (plan section 4.2). post-image.sh fills in the
+# @...@ placeholders. Partition numbers and sizes are part of the on-device
+# contract: the tryboot backend, the RAUC hook and system.conf rely on them,
+# and an update can never change them. Change them only together with a
+# migration plan.
+#
+#  #  name      type     size   contents
+#  1  bootsel   FAT16    16M    autoboot.txt (+ bootcode.bin, start.elf, fixup.dat on Pi 1-3)
+#  2  boot-a    FAT16    64M    firmware, kernel, DTBs, config.txt, cmdline.txt (slot A)
+#  3  boot-b    FAT16    64M    the same for slot B
+#  4  extended
+#  5  rootfs-a  SquashFS 256M   read-only root, slot A
+#  6  rootfs-b  SquashFS 256M   read-only root, slot B
+#  7  data      ext4     64M+   /data, grown to fill the card at first boot
+
+image bootsel.vfat {
+	temporary = true
+	size = 16M
+	vfat {
+		label = "BOOTSEL"
+		extraargs = "-F 16 --invariant"
+		files = {
+@BOOTSEL_FILES@
+		}
+	}
+}
+
+image boot-a.vfat {
+	size = 64M
+	vfat {
+		label = "BOOT_A"
+		extraargs = "-F 16 --invariant"
+		files = {
+@BOOT_FILES@
+		}
+		file cmdline.txt { image = "cmdline-a.txt" }
+	}
+}
+
+image boot-b.vfat {
+	temporary = true
+	size = 64M
+	vfat {
+		label = "BOOT_B"
+		extraargs = "-F 16 --invariant"
+		files = {
+@BOOT_FILES@
+		}
+		file cmdline.txt { image = "cmdline-b.txt" }
+	}
+}
+
+image data.ext4 {
+	temporary = true
+	empty = true
+	size = 64M
+	ext4 {
+		use-mke2fs = true
+		label = "ruddi-data"
+	}
+}
+
+image @IMAGE_NAME@ {
+	hdimage {
+		partition-table-type = "mbr"
+		disk-signature = @DISK_SIGNATURE_HEX@
+		extended-partition = 4
+		align = 4M
+	}
+
+	partition bootsel {
+		partition-type = 0x0C
+		bootable = "true"
+		image = "bootsel.vfat"
+	}
+
+	partition boot-a {
+		partition-type = 0x0C
+		image = "boot-a.vfat"
+	}
+
+	partition boot-b {
+		partition-type = 0x0C
+		image = "boot-b.vfat"
+	}
+
+	partition rootfs-a {
+		partition-type = 0x83
+		image = "rootfs.squashfs"
+		size = 256M
+	}
+
+	partition rootfs-b {
+		partition-type = 0x83
+		image = "rootfs.squashfs"
+		size = 256M
+	}
+
+	partition data {
+		partition-type = 0x83
+		image = "data.ext4"
+	}
+}

@@ -1,0 +1,4 @@
+# The tree is built in Linux containers; keep LF line endings on every
+# checkout, Windows included, or the shell scripts break.
+* text=auto eol=lf
+*.png binary

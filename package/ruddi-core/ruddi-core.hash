@@ -1,0 +1,6 @@
+# ruddi-core 0.9.6, from ruddi-core's tools/package.sh.
+# Written by tools/import-core.sh; do not edit by hand.
+sha256  8238cb12f329dc664b0c5661391b93ad3204a6d36ff67cf0f46150682126af02  ruddi-core-0.9.6-rpi1.tar.gz
+sha256  cce1db129b7f2b08f4edfcf2e9291701cbd877c1b727b4b50fdbb5a02d188581  ruddi-core-0.9.6-rpi2.tar.gz
+sha256  c799bc42cf403758a6a690befd90bf5f5890bed6195ddeaeb4bfe3e0b50375da  ruddi-core-0.9.6-rpi3-5.tar.gz
+sha256  848d767dfb12c5cc11c8cd9c2132dac3085ea11d24b9f369a8ea3f6e0202dad1  LICENSE

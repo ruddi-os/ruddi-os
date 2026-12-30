@@ -1,0 +1,7 @@
+# The vendored tarball Buildroot makes from the crate on crates.io
+# (ntpd-1.9.0.crate, sha256
+# b5233a11f5580f01aaf55d344a6eb4e421bba894d1b76b8ea24bec8935f571c0 there)
+# and the licence files.
+sha256  1377a9eb2931bd48d4bbcf289806b8bc63b83118cb8a7a89262531a4d25ddc40  ntpd-1.9.0.crate
+sha256  62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a  LICENSE-APACHE
+sha256  8313742d155656954302b7b1aed06f0c61b3fff685d80dbd0f9a80af7f677276  LICENSE-MIT
