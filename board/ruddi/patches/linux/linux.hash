@@ -1,0 +1,4 @@
+# Raspberry Pi kernel (rpi1, rpi2, rpi3-5), from Buildroot 2026.11 board/raspberrypi/patches
+sha256  7c31df8061aae748a6e72417bfe743a54198fb5bdc96e229ecc605dc621d32ef  linux-21b410140c47ffab5668399f6f143c7d7b935c8b.tar.gz
+# Mainline kernel for the QEMU build, from Buildroot 2026.11 board/qemu/patches
+sha256  b726a4d15cf9ae06219b56d87820776e34d89fbc137e55fb54a9b9c3015b8f1e  linux-6.18.7.tar.xz

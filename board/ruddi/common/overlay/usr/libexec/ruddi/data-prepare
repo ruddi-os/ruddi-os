@@ -1,0 +1,87 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Runs before /data is checked and mounted:
+#  1. On first boot, grow the data partition (7, inside extended partition 4)
+#     to the end of the card, before anything is stored on it (plan 4.2).
+#  2. If the partition holds no filesystem at all, create an empty ext4.
+#     Anything else (a damaged ext4, say) is left to fsck and to the recovery
+#     logic in ruddi-sysd; this script never formats over existing data.
+#
+# Both steps are idempotent, so a power cut part-way is finished on the next
+# boot.
+
+set -eu
+
+# shellcheck source=/dev/null
+. /usr/lib/ruddi/build.conf
+
+part=/dev/disk/by-partuuid/${RUDDI_DISK_SIGNATURE}-07
+# Leave a little slack so rounding never makes this run on every boot.
+slack_sectors=8192
+
+log() { echo "data-prepare: $*"; }
+
+# Writing to the disk makes udev re-probe it, which briefly takes the
+# partition's device unit away. Let that finish before /data is checked and
+# mounted, or systemd unmounts /data again when the device unit drops.
+changed=0
+settle() {
+	if [ "$changed" -eq 1 ]; then
+		udevadm settle --timeout=60 || log "udev did not settle in 60 s"
+	fi
+}
+trap settle EXIT
+
+part_dev=$(readlink -f "$part")
+part_name=${part_dev##*/}
+disk_name=$(basename "$(readlink -f "/sys/class/block/$part_name/..")")
+disk_dev=/dev/$disk_name
+
+part_start=$(cat "/sys/class/block/$part_name/start")
+part_size=$(cat "/sys/class/block/$part_name/size")
+disk_size=$(cat "/sys/class/block/$disk_name/size")
+
+if [ $((part_start + part_size + slack_sectors)) -lt "$disk_size" ]; then
+	log "growing $part_dev to the end of $disk_dev"
+	# Extended partition first, then the logical data partition inside it.
+	echo ", +" | sfdisk --quiet --no-reread --no-tell-kernel -N 4 "$disk_dev"
+	echo ", +" | sfdisk --quiet --no-reread --no-tell-kernel -N 7 "$disk_dev"
+	partx --update --nr 7 "$disk_dev"
+	changed=1
+fi
+
+rc=0
+blkid -p "$part_dev" >/dev/null 2>&1 || rc=$?
+case "$rc" in
+0) ;;
+2)
+	# 2 means "no signature at all": a blank partition.
+	log "no filesystem on $part_dev, creating an empty one"
+	changed=1
+	mkfs.ext4 -q -L ruddi-data "$part_dev"
+	exit 0
+	;;
+*)
+	log "blkid failed on $part_dev (exit $rc), leaving it alone"
+	exit 0
+	;;
+esac
+
+[ "$(blkid -p -o value -s TYPE "$part_dev")" = ext4 ] || exit 0
+
+# Grow the filesystem if it is smaller than the partition (first boot, or a
+# power cut between growing the partition and the filesystem).
+part_size=$(cat "/sys/class/block/$part_name/size")
+block_count=$(dumpe2fs -h "$part_dev" 2>/dev/null | sed -n 's/^Block count: *//p')
+block_size=$(dumpe2fs -h "$part_dev" 2>/dev/null | sed -n 's/^Block size: *//p')
+fs_sectors=$((block_count * block_size / 512))
+if [ $((fs_sectors + slack_sectors)) -lt "$part_size" ]; then
+	log "growing the filesystem on $part_dev"
+	changed=1
+	e2fsck -f -p "$part_dev" || [ $? -le 1 ] || {
+		log "e2fsck could not repair $part_dev, not resizing"
+		exit 0
+	}
+	resize2fs "$part_dev" >/dev/null 2>&1 || log "resize2fs failed, /data keeps its old size"
+fi

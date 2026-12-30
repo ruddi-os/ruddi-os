@@ -1,0 +1,30 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Boot the slot that RAUC just installed, for one boot only.
+#
+# After 'rauc install', the new slot is "pending" (ruddi-tryboot-backend).
+# This reboots with the firmware's one-shot tryboot flag, so the firmware uses
+# the [tryboot] section of autoboot.txt for this boot only. If the new slot
+# hangs, crashes or is never marked good, the next boot is a normal boot and
+# the old slot comes back.
+#
+# ruddi-sysd will do this itself (plan section 4.3); this script is the
+# interface it follows and the manual path for hardware tests (docs/s2-tryboot-test.md).
+
+set -eu
+
+pending=${RUDDI_TRYBOOT_PENDING:-/run/ruddi/tryboot-pending}
+
+if [ ! -s "$pending" ]; then
+	echo "ruddi-tryboot-reboot: no installed update is waiting for a trial boot" >&2
+	exit 1
+fi
+
+echo "ruddi-tryboot-reboot: trial boot of slot $(cat "$pending")" >&2
+# The kernel hands the reboot argument to the firmware: "0" keeps the
+# partition choice to autoboot.txt, "tryboot" sets the one-shot flag. systemd
+# takes it only as --reboot-argument; "systemctl reboot ARG" is refused
+# ("Too many arguments", seen in S2). tools/test/test-tryboot-reboot.sh
+# checks this against the image's own systemctl.
+exec systemctl reboot --reboot-argument="0 tryboot"

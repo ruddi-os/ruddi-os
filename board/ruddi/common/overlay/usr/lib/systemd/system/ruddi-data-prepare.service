@@ -1,0 +1,13 @@
+[Unit]
+Description=Grow and prepare the /data partition
+DefaultDependencies=no
+Before=data.mount
+Conflicts=shutdown.target
+# The device unit is added by post-build.sh in a drop-in (it needs the disk
+# signature).
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/ruddi/data-prepare
+TimeoutStartSec=5min

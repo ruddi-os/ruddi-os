@@ -1,0 +1,339 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# ruddi-tryboot-backend: RAUC custom bootloader backend for the Raspberry Pi
+# firmware's tryboot A/B switch. Design: docs/boot-and-update.md.
+#
+# RAUC calls it as:
+#   get-primary | get-current | set-primary <A|B>
+#   get-state <A|B> | set-state <A|B> <good|bad>
+# and reads the answer of the get-* calls from stdout. Messages go to stderr.
+#
+# Boot state lives in three places:
+#   autoboot.txt  on the bootsel partition (partition 1). [all] names the
+#                 committed ("primary") slot and [tryboot] the other one. It is
+#                 the only persistent boot state, and it is rewritten only to
+#                 commit a slot that has booted, or to move away from a slot
+#                 that was marked bad.
+#   pending       in /run: RAUC asked for a slot to become primary. It asks the
+#                 next ruddi-tryboot-reboot to boot that slot once. It is lost
+#                 on reboot by design, so a normal reboot never changes slots.
+#   bad-<slot>    in /data/rauc (or /run if /data is not writable): the slot
+#                 was marked bad. Used for reporting, and so a slot that failed
+#                 is never committed by a rollback.
+#
+# Slot A boots from partition 2 with its root on partition 5, slot B from 3
+# and 6 (board/ruddi/common/genimage.cfg.in).
+
+set -eu
+
+: "${RUDDI_CMDLINE:=/proc/cmdline}"
+: "${RUDDI_RUN_DIR:=/run/ruddi}"
+: "${RUDDI_STATE_DIR:=/data/rauc}"
+: "${RUDDI_BOOTSEL_MNT:=${RUDDI_RUN_DIR}/bootsel}"
+# Empty: derive /dev/disk/by-partuuid/<disk signature>-01 from root= on the
+# kernel command line.
+: "${RUDDI_BOOTSEL_DEV:=}"
+# Tests only: 1 means RUDDI_BOOTSEL_MNT is a plain directory, never mounted.
+: "${RUDDI_NO_MOUNT:=0}"
+
+PENDING_FILE="${RUDDI_RUN_DIR}/tryboot-pending"
+AUTOBOOT_FILE="${RUDDI_BOOTSEL_MNT}/autoboot.txt"
+
+log() { echo "ruddi-tryboot-backend: $*" >&2; }
+die() { log "error: $*"; exit 1; }
+
+slot_part() {
+	case "$1" in
+	A) echo 2 ;;
+	B) echo 3 ;;
+	*) die "unknown slot '$1'" ;;
+	esac
+}
+
+part_slot() {
+	case "$1" in
+	2) echo A ;;
+	3) echo B ;;
+	*) die "unexpected boot partition '$1'" ;;
+	esac
+}
+
+other_slot() {
+	case "$1" in
+	A) echo B ;;
+	B) echo A ;;
+	*) die "unknown slot '$1'" ;;
+	esac
+}
+
+check_slot() {
+	slot_part "$1" >/dev/null
+}
+
+cmdline_arg() {
+	# shellcheck disable=SC2013 # the command line is one line of words
+	for word in $(cat "$RUDDI_CMDLINE"); do
+		case "$word" in
+		"$1="*)
+			echo "${word#*=}"
+			return 0
+			;;
+		esac
+	done
+	return 1
+}
+
+booted_slot() {
+	slot=$(cmdline_arg rauc.slot) || die "no rauc.slot= on the kernel command line"
+	check_slot "$slot"
+	echo "$slot"
+}
+
+bootsel_dev() {
+	if [ -n "$RUDDI_BOOTSEL_DEV" ]; then
+		echo "$RUDDI_BOOTSEL_DEV"
+		return 0
+	fi
+	root=$(cmdline_arg root) || die "no root= on the kernel command line"
+	case "$root" in
+	PARTUUID=[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f])
+		sig=${root#PARTUUID=}
+		echo "/dev/disk/by-partuuid/${sig%-*}-01"
+		;;
+	*)
+		die "root= is not PARTUUID=<disk signature>-<partition>: $root"
+		;;
+	esac
+}
+
+mount_bootsel() {
+	[ "$RUDDI_NO_MOUNT" = 1 ] && return 0
+	mkdir -p "$RUDDI_BOOTSEL_MNT"
+	if mountpoint -q "$RUDDI_BOOTSEL_MNT"; then
+		umount "$RUDDI_BOOTSEL_MNT"
+	fi
+	mount -t vfat -o "$1,noatime,nodev,nosuid,noexec" "$(bootsel_dev)" "$RUDDI_BOOTSEL_MNT"
+}
+
+umount_bootsel() {
+	[ "$RUDDI_NO_MOUNT" = 1 ] && return 0
+	umount "$RUDDI_BOOTSEL_MNT"
+}
+
+cleanup() {
+	if [ "$RUDDI_NO_MOUNT" != 1 ] && mountpoint -q "$RUDDI_BOOTSEL_MNT" 2>/dev/null; then
+		umount "$RUDDI_BOOTSEL_MNT" || true
+	fi
+}
+
+lock() {
+	mkdir -p "$RUDDI_RUN_DIR"
+	exec 9>"${RUDDI_RUN_DIR}/tryboot.lock"
+	flock 9
+}
+
+# The whole autoboot.txt for a given committed partition. Both states have the
+# same length, so a commit rewrites one sector in place.
+autoboot_text() {
+	printf '[all]\ntryboot_a_b=1\nboot_partition=%s\n[tryboot]\nboot_partition=%s\n' "$1" "$2"
+}
+
+# Sets AB_PRIMARY and AB_TRYBOOT. Refuses anything but the two known states,
+# rather than guess what a damaged or hand-edited file means.
+parse_autoboot() {
+	[ -f "$AUTOBOOT_FILE" ] || die "autoboot.txt is missing on the bootsel partition"
+	content=$(cat "$AUTOBOOT_FILE")
+	for parse_p in 2 3; do
+		parse_q=$((5 - parse_p))
+		if [ "$content" = "$(autoboot_text "$parse_p" "$parse_q")" ]; then
+			AB_PRIMARY=$(part_slot "$parse_p")
+			AB_TRYBOOT=$(part_slot "$parse_q")
+			return 0
+		fi
+	done
+	die "autoboot.txt has unexpected content, not changing anything (see docs/boot-and-update.md, Recovery)"
+}
+
+read_autoboot() {
+	mount_bootsel ro
+	parse_autoboot
+	umount_bootsel
+}
+
+# Make $1 the committed slot: the firmware boots it on every normal boot.
+# (POSIX sh has no local variables: names here must not clash with callers.)
+commit_slot() {
+	new_part=$(slot_part "$1")
+	old_part=$(slot_part "$(other_slot "$1")")
+	mount_bootsel rw
+	parse_autoboot
+	if [ "$AB_PRIMARY" = "$1" ]; then
+		umount_bootsel
+		return 0
+	fi
+	old_size=$(wc -c <"$AUTOBOOT_FILE")
+	new_size=$(autoboot_text "$new_part" "$old_part" | wc -c)
+	if [ "$old_size" -ne "$new_size" ]; then
+		umount_bootsel
+		die "autoboot.txt is $old_size bytes, expected $new_size, not changing its length"
+	fi
+	# '1<>' opens the file without truncating it: the same clusters are
+	# overwritten in place and the FAT itself is not written.
+	autoboot_text "$new_part" "$old_part" 1<>"$AUTOBOOT_FILE"
+	sync
+	umount_bootsel
+	read_autoboot
+	[ "$AB_PRIMARY" = "$1" ] || die "autoboot.txt did not change to slot $1"
+	log "committed slot $1: it now boots by default"
+}
+
+state_dir() {
+	if mkdir -p "$RUDDI_STATE_DIR" 2>/dev/null && [ -w "$RUDDI_STATE_DIR" ]; then
+		echo "$RUDDI_STATE_DIR"
+	else
+		mkdir -p "${RUDDI_RUN_DIR}/state"
+		echo "${RUDDI_RUN_DIR}/state"
+	fi
+}
+
+is_bad() {
+	[ -e "$(state_dir)/bad-$1" ]
+}
+
+mark_bad() {
+	dir=$(state_dir)
+	: >"${dir}/bad-$1"
+	sync
+}
+
+clear_bad() {
+	for dir in "$RUDDI_STATE_DIR" "${RUDDI_RUN_DIR}/state"; do
+		rm -f "${dir}/bad-$1"
+	done
+}
+
+pending_slot() {
+	if [ -s "$PENDING_FILE" ]; then
+		cat "$PENDING_FILE"
+	fi
+}
+
+set_pending() {
+	mkdir -p "$RUDDI_RUN_DIR"
+	echo "$1" >"${PENDING_FILE}.tmp"
+	mv "${PENDING_FILE}.tmp" "$PENDING_FILE"
+}
+
+cmd_get_primary() {
+	pending=$(pending_slot)
+	if [ -n "$pending" ]; then
+		echo "$pending"
+		return 0
+	fi
+	read_autoboot
+	echo "$AB_PRIMARY"
+}
+
+cmd_set_primary() {
+	read_autoboot
+	clear_bad "$1"
+	if [ "$AB_PRIMARY" = "$1" ]; then
+		rm -f "$PENDING_FILE"
+		log "slot $1 is already the committed slot"
+		return 0
+	fi
+	[ "$AB_TRYBOOT" = "$1" ] || die "slot $1 is not the [tryboot] slot in autoboot.txt"
+	set_pending "$1"
+	log "slot $1 boots once after ruddi-tryboot-reboot, and is committed when it is marked good"
+}
+
+cmd_get_state() {
+	if is_bad "$1"; then
+		echo bad
+	else
+		echo good
+	fi
+}
+
+cmd_set_state_good() {
+	clear_bad "$1"
+	booted=$(booted_slot)
+	read_autoboot
+	if [ "$1" = "$booted" ] && [ "$1" != "$AB_PRIMARY" ]; then
+		# The trial boot of $1 passed its checks: make it the default.
+		commit_slot "$1"
+		rm -f "$PENDING_FILE"
+	fi
+	# Any other slot is only committed after it has booted, so nothing to do.
+}
+
+cmd_set_state_bad() {
+	mark_bad "$1"
+	if [ "$(pending_slot)" = "$1" ]; then
+		rm -f "$PENDING_FILE"
+	fi
+	read_autoboot
+	if [ "$1" = "$AB_PRIMARY" ]; then
+		other=$(other_slot "$1")
+		if is_bad "$other"; then
+			die "slot $other is marked bad too, leaving slot $1 as the default"
+		fi
+		# Normal boots must not use a slot that was marked bad (or is about
+		# to be overwritten by an install).
+		commit_slot "$other"
+	fi
+	# A bad slot that is not the default is never booted by a normal boot.
+}
+
+main() {
+	[ $# -ge 1 ] || die "usage: $0 get-primary|get-current|get-committed|set-primary SLOT|get-state SLOT|set-state SLOT good|bad"
+	cmd=$1
+	shift
+	case "$cmd" in
+	get-primary)
+		[ $# -eq 0 ] || die "get-primary takes no arguments"
+		lock
+		cmd_get_primary
+		;;
+	get-current)
+		[ $# -eq 0 ] || die "get-current takes no arguments"
+		booted_slot
+		;;
+	get-committed)
+		# Not a RAUC call: the slot normal boots use (autoboot.txt), even
+		# while an install is pending. For the trial guard and sysd.
+		[ $# -eq 0 ] || die "get-committed takes no arguments"
+		lock
+		read_autoboot
+		echo "$AB_PRIMARY"
+		;;
+	set-primary)
+		[ $# -eq 1 ] || die "usage: set-primary SLOT"
+		check_slot "$1"
+		lock
+		cmd_set_primary "$1"
+		;;
+	get-state)
+		[ $# -eq 1 ] || die "usage: get-state SLOT"
+		check_slot "$1"
+		cmd_get_state "$1"
+		;;
+	set-state)
+		[ $# -eq 2 ] || die "usage: set-state SLOT good|bad"
+		check_slot "$1"
+		lock
+		case "$2" in
+		good) cmd_set_state_good "$1" ;;
+		bad) cmd_set_state_bad "$1" ;;
+		*) die "unknown state '$2'" ;;
+		esac
+		;;
+	*)
+		die "unknown command '$cmd'"
+		;;
+	esac
+}
+
+trap cleanup EXIT
+main "$@"

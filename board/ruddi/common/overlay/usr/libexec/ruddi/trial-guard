@@ -1,0 +1,52 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Last line of defence for a trial boot (plan section 4.3). ruddi-sysd
+# commits a new slot once its health checks pass. If the slot being tried is
+# still not committed this long after boot (ruddi-trial-guard.timer), sysd in
+# the new image is probably broken, so mark the slot bad and reboot normally.
+# The tryboot flag lasted only for this boot, so the firmware then starts the
+# committed (old) slot.
+#
+# A slot that is not the committed one can also be running for other
+# reasons, such as the firmware falling back or an autoboot.txt edited by
+# hand. Rebooting then would loop, so act at most once per slot: remember the
+# slot, and forget it once the committed slot boots again.
+#
+# sysd may stop ruddi-trial-guard.timer when it takes charge of a long trial
+# itself.
+
+set -u
+
+backend=${RUDDI_TRYBOOT_BACKEND:-/usr/lib/rauc/ruddi-tryboot-backend}
+state=${RUDDI_TRIAL_GUARD_STATE:-/data/rauc/trial-guard}
+
+log() { echo "trial-guard: $*" >&2; }
+
+booted=$("$backend" get-current) || {
+	log "cannot tell which slot booted, doing nothing"
+	exit 0
+}
+committed=$("$backend" get-committed) || {
+	log "cannot read the committed slot, doing nothing"
+	exit 0
+}
+
+if [ "$booted" = "$committed" ]; then
+	rm -f "$state"
+	exit 0
+fi
+
+if [ "$(cat "$state" 2>/dev/null)" = "$booted" ]; then
+	log "slot $booted is still not committed, but this guard already rebooted out of it once; leaving it running"
+	exit 0
+fi
+
+log "slot $booted was not committed in time; marking it bad and rebooting into slot $committed"
+if mkdir -p "${state%/*}" && echo "$booted" >"$state.tmp" && mv "$state.tmp" "$state"; then
+	sync
+else
+	log "could not record this in $state"
+fi
+rauc status mark-bad booted || log "rauc could not mark slot $booted bad"
+exec systemctl reboot

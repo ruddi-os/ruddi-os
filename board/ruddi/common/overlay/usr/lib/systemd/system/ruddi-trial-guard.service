@@ -1,0 +1,8 @@
+[Unit]
+Description=Trial boot time limit
+Documentation=file:/usr/libexec/ruddi/trial-guard
+After=data.mount
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/ruddi/trial-guard

@@ -1,0 +1,13 @@
+# RuDDI OS firmware configuration, rpi1 build (ARMv6):
+# Pi 1 A/A+/B/B+, Zero, Zero W, CM1.
+# The same file is in boot-a and boot-b. Only RAUC rewrites it, as part of
+# installing the inactive slot.
+[all]
+kernel=kernel.img
+# Headless appliance: give the GPU the minimum. The firmware then picks the
+# cut-down start_cd.elf, which is installed next to start.elf.
+gpu_mem=16
+disable_splash=1
+dtparam=audio=off
+# Serial console on GPIO 14/15 for recovery and hardware tests.
+enable_uart=1

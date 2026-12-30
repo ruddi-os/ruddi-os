@@ -1,0 +1,1 @@
+root=PARTUUID=@DISK_SIGNATURE@-@ROOT_PART@ rootfstype=squashfs ro rootwait rauc.slot=@SLOT@ panic=10 fsck.repair=yes net.ifnames=0 @CONSOLE@@KERNEL_ARGS@ quiet

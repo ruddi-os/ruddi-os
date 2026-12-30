@@ -1,0 +1,21 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Starts the SSH server for ruddi-ssh.service, with or without passwords.
+
+set -eu
+
+dir=${RUDDI_SSH_DIR:-/data/ssh}
+dropbear=${RUDDI_DROPBEAR:-/usr/bin/dropbear}
+dropbearkey=${RUDDI_DROPBEARKEY:-/usr/bin/dropbearkey}
+
+# The host key is on /data, so it stays the same across reboots and updates.
+key="$dir/dropbear_ed25519_host_key"
+[ -s "$key" ] || "$dropbearkey" -t ed25519 -f "$key"
+
+# -E: log to the journal. -j -k: no port forwarding. -T: tries for each
+# connection. -D: the folder with root's authorized_keys.
+set -- -F -E -j -k -T 6 -D "$dir" -p 22 -r "$key"
+# -s: no passwords. With them, PAM asks ruddi-login (/etc/pam.d/sshd).
+[ -e "$dir/password" ] || set -- -s "$@"
+exec "$dropbear" "$@"

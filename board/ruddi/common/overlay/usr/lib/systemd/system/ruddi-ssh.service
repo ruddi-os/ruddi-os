@@ -1,0 +1,26 @@
+# SSH for recovery and debugging (plan section 7): Dropbear, off unless
+# turned on. ruddi-sysd turns it on by creating /data/ssh/enabled and
+# starting this unit; it turns it off by removing that file and stopping it.
+# Who may come in:
+# - the user root with a key from /data/ssh/authorized_keys;
+# - while /data/ssh/password exists, administrators of the web interface with
+#   their name, password and two-factor code (ruddi-core, docs/login.md).
+# All of this is on /data, so the choice survives reboots and updates.
+[Unit]
+Description=SSH server (Dropbear)
+Wants=ruddi-login-users.path
+After=network.target ruddi-login-users.path
+RequiresMountsFor=/data
+ConditionPathExists=/data/ssh/enabled
+
+[Service]
+# The names of the administrators. "-": with damaged accounts a key must
+# still open the door.
+ExecStartPre=-/usr/bin/ruddi-login users
+ExecStart=/usr/libexec/ruddi/ssh-server
+ExecReload=/bin/kill -HUP $MAINPID
+ExecStopPost=-/usr/bin/ruddi-login users
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

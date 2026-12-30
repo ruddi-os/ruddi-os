@@ -1,0 +1,11 @@
+# Reboots out of a trial boot that ruddi-sysd has not committed in time.
+# See /usr/libexec/ruddi/trial-guard.
+[Unit]
+Description=Trial boot time limit
+
+[Timer]
+OnBootSec=20min
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target

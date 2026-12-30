@@ -1,0 +1,3 @@
+# Users for RuDDI OS services that no package creates (Buildroot makeusers
+# format). ruddi-core's users (ruddi-dns, ruddi-api, ...) come from its
+# package (RUDDI_CORE_USERS in package/ruddi-core/ruddi-core.mk).

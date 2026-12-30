@@ -1,0 +1,20 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Start ntp-daemon with the admin's settings (/data/ntp/ntp.toml, written by
+# ruddi-sysd) if they validate, otherwise with the image defaults. A bad
+# settings file must never leave the device without time.
+
+defaults=/usr/share/ntpd-rs/ntp.toml
+conf=${RUDDI_NTP_CONFIG:-/data/ntp/ntp.toml}
+
+if [ -r "$conf" ]; then
+	if ! ntp-ctl validate --config "$conf" >/dev/null 2>&1; then
+		echo "ntpd-rs-start: $conf does not validate, using the defaults" >&2
+		conf=$defaults
+	fi
+else
+	conf=$defaults
+fi
+
+exec ntp-daemon --config "$conf"
